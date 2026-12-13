@@ -27,9 +27,12 @@ previews them with the General MIDI soundfont, and downloads a `.mid` file.
   passage on top of the selected instruments.
 - **Random stops** — optionally rests a sustained pad, texture or bass for a
   bar at a time, always on a bar line, to open small gaps in the texture.
-- **Arrangement** — parts enter in layers, energy shapes the intro/outro, and
-  the final bar resolves to the tonic before fading out. Completely empty bars
-  at the start of the piece are trimmed.
+- **Arrangement** — every piece is built from an intro, two verses and an
+  outro. The intro holds the home harmony and layers parts in; verse one is
+  the main statement; verse two lifts an octave (where the style suits it) and
+  adds fills; the outro resolves the harmony to the tonic and fades. Section
+  markers are written into the MIDI file. Completely empty bars at the start
+  of the piece are trimmed.
 - **Live preview** — piano roll, realtime playback, progress and volume.
 - **Shareable links** — the configuration and seed live in the URL. Copy the
   share link from the result, and opening it restores the settings and

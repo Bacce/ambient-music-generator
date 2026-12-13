@@ -1385,6 +1385,64 @@ function buildArpOrder(
     return ascending;
 }
 
+type SectionKind = "intro" | "verse" | "outro";
+
+interface Section {
+    kind: SectionKind;
+    /** First bar of the section, inclusive. */
+    start: number;
+    /** Bar after the section, exclusive. */
+    end: number;
+    /** Verse number within the form, 0 for intro and outro. */
+    index: number;
+}
+
+const FORM_MIN_BARS = 8;
+const MAX_EDGE_BARS = 12;
+
+/**
+ * Split a piece into intro, two verses and an outro. The edges grow with the
+ * piece in two-bar steps but stay capped, and whatever remains is divided
+ * evenly between the verses. Pieces too short for a full form keep a single
+ * body section.
+ */
+function buildArrangement(bars: number): Section[] {
+    if (bars < FORM_MIN_BARS) {
+        return [{ kind: "verse", start: 0, end: bars, index: 0 }];
+    }
+
+    const edge = clamp(Math.round(bars * 0.1 / 2) * 2, 2, MAX_EDGE_BARS);
+    const bodyBars = bars - edge * 2;
+
+    // Two verses need at least two bars each; shorter pieces keep one.
+    const verseCount = bodyBars >= 4 ? 2 : 1;
+    const verseBars = Math.floor(bodyBars / verseCount);
+    const sections: Section[] = [
+        { kind: "intro", start: 0, end: edge, index: 0 },
+    ];
+
+    for (let index = 0; index < verseCount; index++) {
+        const start = edge + index * verseBars;
+
+        sections.push({ kind: "verse", start, end: start + verseBars, index });
+    }
+
+    sections.push({
+        kind: "outro",
+        start: sections[sections.length - 1].end,
+        end: bars,
+        index: 0,
+    });
+
+    return sections;
+}
+
+function sectionLabel(section: Section): string {
+    if (section.kind === "intro") return "Intro";
+    if (section.kind === "outro") return "Outro";
+    return `Verse ${section.index + 1}`;
+}
+
 export function composeAmbientSequence(
     props: AmbientMidiProps = {},
 ): AmbientSequence {
@@ -1622,26 +1680,43 @@ export function composeAmbientSequence(
 
     function velocity(base: number, energy: number, amount = 5): number {
         return clamp(
-            Math.round(base * (0.84 + 0.16 * energy)) + jitter(random, amount),
+            Math.round(base * (0.55 + 0.45 * energy)) + jitter(random, amount),
             1,
             127,
         );
     }
 
-    // Arrangement: roles enter in layers and thin out for the outro.
-    const introBars = bars >= 6 ? Math.min(2, Math.floor(bars * 0.1)) : 0;
-    const outroBars = bars >= 6 ? Math.min(2, Math.floor(bars * 0.08)) : 0;
-    const bodyStart = introBars;
-    const bodyEnd = Math.max(bodyStart + 1, bars - outroBars);
-    const rhythmVerseStart = bodyStart
-        + Math.floor((bodyEnd - bodyStart) * 0.2);
-    const rhythmVerseEnd = Math.max(
-        rhythmVerseStart + 1,
-        bodyStart + Math.floor((bodyEnd - bodyStart) * 0.75),
-    );
+    // Arrangement: intro, two verses and an outro. Each section gets its own
+    // harmonic plan, energy curve and role entry so the form reads clearly.
+    const sections = buildArrangement(bars);
+    const sectionByBar: Section[] = [];
 
-    // Long-running parts occasionally rest for a whole bar. The rest lands on
-    // a bar line, never on the first body bar or the final resolution.
+    for (const section of sections) {
+        for (let bar = section.start; bar < section.end; bar++) {
+            sectionByBar.push(section);
+        }
+    }
+
+    function sectionAt(bar: number): Section {
+        return sectionByBar[Math.min(Math.max(bar, 0), bars - 1)];
+    }
+
+    const firstVerse = sections.find(section => section.kind === "verse");
+    const introEnd = sections[0]?.kind === "intro" ? sections[0].end : 0;
+    const verseStart = firstVerse?.start ?? introEnd;
+    const verseLength = firstVerse ? firstVerse.end - firstVerse.start : 1;
+    const hasPadLayer = roles.has("pad") || roles.has("texture");
+    const hasOutroSustain = (
+        roles.has("pad")
+        || roles.has("keys")
+        || roles.has("bass")
+        || roles.has("texture")
+        || roles.has("bells")
+    );
+    const liftsSecondVerse = styleProfile.melodyDensity >= 0.7;
+
+    // Long-running parts occasionally rest for a whole bar inside a verse.
+    // The rest lands on a bar line, never on the first or last verse bar.
     const stopBarsByInstrument = new Map<string, Set<number>>();
 
     if (randomStops) {
@@ -1654,15 +1729,19 @@ export function composeAmbientSequence(
         const stopRandom = createRandom(resolvedSeed ^ 0x9e3779b9);
 
         if (longInstruments.length > 0) {
-            for (let bar = bodyStart + 1; bar < bodyEnd - 1; bar++) {
-                if (stopRandom() >= stopChance) continue;
+            for (const section of sections) {
+                if (section.kind !== "verse") continue;
 
-                const instrument = choose(stopRandom, longInstruments);
-                const stops = stopBarsByInstrument.get(instrument.id)
-                    ?? new Set<number>();
+                for (let bar = section.start + 1; bar < section.end - 1; bar++) {
+                    if (stopRandom() >= stopChance) continue;
 
-                stops.add(bar);
-                stopBarsByInstrument.set(instrument.id, stops);
+                    const instrument = choose(stopRandom, longInstruments);
+                    const stops = stopBarsByInstrument.get(instrument.id)
+                        ?? new Set<number>();
+
+                    stops.add(bar);
+                    stopBarsByInstrument.set(instrument.id, stops);
+                }
             }
         }
     }
@@ -1674,23 +1753,27 @@ export function composeAmbientSequence(
             case "pad":
             case "texture":
                 return 0;
-            case "bass":
             case "keys":
-                return Math.min(lastBar, introBars);
+                // Keys open the piece only when no pad/texture exists.
+                return Math.min(lastBar, hasPadLayer ? introEnd : 0);
+            case "bass":
+                return Math.min(lastBar, introEnd);
             case "pluck":
             case "percussion":
-                return Math.min(lastBar, introBars + 1);
-            case "bells":
-                return Math.min(lastBar, introBars + 2);
             case "drums":
-                return Math.min(lastBar, introBars + 1);
+                return Math.min(lastBar, verseStart);
+            case "bells":
+                return Math.min(
+                    lastBar,
+                    verseStart + Math.min(2, Math.max(0, verseLength - 1)),
+                );
             case "lead":
                 return Math.min(
                     lastBar,
-                    introBars + Math.max(2, Math.floor(bars * 0.15)),
+                    verseStart + Math.max(2, Math.floor(verseLength / 2)),
                 );
             default:
-                return Math.min(lastBar, introBars);
+                return Math.min(lastBar, introEnd);
         }
     }
 
@@ -1699,6 +1782,7 @@ export function composeAmbientSequence(
 
         if (bar < start) return false;
 
+        const section = sectionAt(bar);
         const sustainsOutro = (
             role === "pad"
             || role === "keys"
@@ -1707,11 +1791,20 @@ export function composeAmbientSequence(
             || role === "bells"
         );
 
-        if (bar >= bodyEnd && !sustainsOutro) return false;
+        if (section.kind === "outro") {
+            if (sustainsOutro) return true;
 
+            // With no sustaining instrument the lead/pluck carry the outro;
+            // drums and percussion always drop out for the fade.
+            if (hasOutroSustain || role === "drums" || role === "percussion") {
+                return false;
+            }
+        }
+
+        // Small dropouts only inside verses so intro and outro stay intact.
         if (
-            bar > start
-            && bar < bodyEnd
+            section.kind === "verse"
+            && bar > start
             && (role === "lead" || role === "pluck" || role === "percussion")
             && random() < 0.035 * variationFactor
         ) {
@@ -1722,21 +1815,60 @@ export function composeAmbientSequence(
     }
 
     function energyAt(bar: number): number {
-        if (bar < bodyStart) {
-            return 0.62 + 0.38 * (bar / Math.max(1, bodyStart));
+        const section = sectionAt(bar);
+        const length = Math.max(1, section.end - section.start);
+        const position = (bar - section.start) / length;
+
+        switch (section.kind) {
+            case "intro":
+                return 0.35 + 0.35 * position;
+            case "outro":
+                return 0.7 - 0.35 * position;
+            default:
+                return section.index === 0
+                    ? 0.82 + 0.12 * position
+                    : 1;
         }
-
-        if (bar >= bodyEnd) return 0.58;
-
-        return 1;
     }
 
+    function sectionLift(bar: number): number {
+        const section = sectionAt(bar);
+
+        return section.kind === "verse"
+            && section.index > 0
+            && liftsSecondVerse
+            ? 12
+            : 0;
+    }
+
+    // Harmony per section: the intro holds the home chord and leans on the
+    // progression's last chord, each verse restarts the progression, and the
+    // outro settles on the tonic for its final bars.
     const progression = choose(random, styleProfile.progressions[profile.mode]);
-    const resolutionBar = bars >= 4 ? bars - 1 : -1;
+    const outro = sections[sections.length - 1];
+    const tonicFromBar = outro.kind === "outro"
+        ? Math.max(
+            outro.start,
+            outro.end - Math.min(2, outro.end - outro.start),
+        )
+        : bars - 1;
 
     function chordForBar(bar: number): ChordName {
-        if (bar === resolutionBar) return profile.tonic;
-        return progression[bar % progression.length];
+        if (bar >= tonicFromBar) return profile.tonic;
+
+        const section = sectionAt(bar);
+
+        if (section.kind === "intro") {
+            const lastIntroBar = section.end - 1;
+
+            if (bar === lastIntroBar && lastIntroBar > section.start) {
+                return progression[progression.length - 1];
+            }
+
+            return progression[0];
+        }
+
+        return progression[(bar - section.start) % progression.length];
     }
 
     // Voice the whole form once so every instrument agrees on the harmony.
@@ -1839,6 +1971,7 @@ export function composeAmbientSequence(
 
             const start = bar * BAR;
             const energy = energyAt(bar);
+            const lift = sectionLift(bar);
             const { chord, voicing } = harmony[bar];
 
             if (role === "keys") {
@@ -1894,9 +2027,9 @@ export function composeAmbientSequence(
 
                     for (let index = 0; index < steps; index++) {
                         const beat = index * step;
-                        const pitch = tones[order[index % order.length]] + (
-                            roleInstance > 0 ? 12 : 0
-                        );
+                        const pitch = tones[order[index % order.length]]
+                            + (roleInstance > 0 ? 12 : 0)
+                            + lift;
 
                         addNote(
                             track,
@@ -1969,6 +2102,18 @@ export function composeAmbientSequence(
                             spans,
                         );
                     }
+                }
+
+                if (lift > 0) {
+                    addNote(
+                        track,
+                        channel,
+                        voicing[voicing.length - 1] + 12,
+                        beatTick(bar, beats[0]),
+                        length,
+                        velocity(38, energy, 3),
+                        spans,
+                    );
                 }
 
                 if (roleInstance === 0 && !hasBass) {
@@ -2085,7 +2230,9 @@ export function composeAmbientSequence(
 
                 for (let index = 0; index < steps; index++) {
                     const beat = index * step;
-                    const pitch = tones[order[index % order.length]] + transpose;
+                    const pitch = tones[order[index % order.length]]
+                        + transpose
+                        + lift;
 
                     addNote(
                         track,
@@ -2112,7 +2259,7 @@ export function composeAmbientSequence(
                         ? 0
                         : choose(random, [0.5, 1, 1.5, 2, 2.5, 3]);
                     const base = choose(random, voicing) + 12;
-                    const pitch = base + choose(random, [0, 0, 12]);
+                    const pitch = base + choose(random, [0, 0, 12]) + lift;
 
                     addNote(
                         track,
@@ -2160,7 +2307,7 @@ export function composeAmbientSequence(
                     addNote(
                         track,
                         channel,
-                        note.pitch + transpose,
+                        note.pitch + transpose + lift,
                         start + note.beat * TICK_RATE + humanize(styleProfile.groove * 0.5),
                         note.length * TICK_RATE,
                         velocity(note.velocity, energy, 4),
@@ -2246,13 +2393,17 @@ export function composeAmbientSequence(
             if (role === "drums") {
                 const patternId = styleProfile.drumPattern ?? "soft";
                 const base = DRUM_PATTERNS[patternId];
+                const section = sectionAt(bar);
+                const sectionBar = bar - section.start;
+                const sectionLength = section.end - section.start;
 
                 for (const hit of base) {
-                    // Crashes mark four-bar phrases instead of every bar.
+                    // Crashes mark four-bar phrases within a section instead
+                    // of falling on fixed bars of the whole piece.
                     if (
                         (hit.note === DRUM_NOTE.crash
                             || hit.note === DRUM_NOTE.rideBell)
-                        && bar % 4 !== 0
+                        && sectionBar % 4 !== 0
                     ) {
                         continue;
                     }
@@ -2270,15 +2421,9 @@ export function composeAmbientSequence(
                     );
                 }
 
-                // The rhythm toggle thickens the middle of the piece into an
-                // actual verse: offbeat hats plus a backbeat where the style
-                // has none.
-                if (
-                    rhythm
-                    && bars >= 6
-                    && bar >= rhythmVerseStart
-                    && bar < rhythmVerseEnd
-                ) {
+                // The rhythm toggle thickens the verses: offbeat hats plus a
+                // backbeat where the style has none.
+                if (rhythm && section.kind === "verse") {
                     for (const step of [2, 6, 10, 14]) {
                         if (base.some(hit =>
                             hit.note === DRUM_NOTE.closedHat && hit.step === step
@@ -2318,8 +2463,14 @@ export function composeAmbientSequence(
                     }
                 }
 
-                // Small fill at the end of each eight-bar phrase.
-                if (variation > 40 && bar % 8 === 7) {
+                // Small fill at the end of each eight-bar phrase and at the
+                // end of every section, so the repeated verse is announced.
+                const phraseFill = section.kind === "verse"
+                    && sectionBar % 8 === 7;
+                const sectionFill = sectionLength >= 4
+                    && sectionBar === sectionLength - 1;
+
+                if (variation > 40 && (phraseFill || sectionFill)) {
                     for (const [offset, note] of [
                         [3, DRUM_NOTE.snare],
                         [3.25, DRUM_NOTE.snare],
@@ -2355,9 +2506,30 @@ export function composeAmbientSequence(
         tracks.push(track);
     }
 
+    const trimmedTicks = trimLeadingEmptyBars(tracks, totalTicks, BAR);
+    const trimShift = totalTicks - trimmedTicks;
+
+    // Label the form for DAWs and MIDI editors. Marker positions follow the
+    // same leading-silence trim as the notes.
+    for (const section of sections) {
+        if (section.end * BAR <= trimShift) continue;
+
+        const tick = Math.max(0, section.start * BAR - trimShift);
+
+        if (tick > trimmedTicks) continue;
+
+        const label = asciiBytes(sectionLabel(section));
+
+        addEvent(tracks[0], tick, [
+            0xff, 0x06,
+            ...vlq(label.length),
+            ...label,
+        ], 0);
+    }
+
     return {
         tracks,
-        totalTicks: trimLeadingEmptyBars(tracks, totalTicks, BAR),
+        totalTicks: trimmedTicks,
         ticksPerBeat: TICK_RATE,
         bpm,
         seed: resolvedSeed,
