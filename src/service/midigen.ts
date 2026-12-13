@@ -1153,6 +1153,25 @@ function nearestPitch(
     return choose(random, sorted.slice(0, 2));
 }
 
+/**
+ * Takes a close-position subset of a voiced chord. Roles that would otherwise
+ * play a single note use this to sound a small chord where the harmony is
+ * stated: downbeat arpeggio hits, bell accents and held textures.
+ */
+function chordSubset(
+    random: Random,
+    voicing: readonly number[],
+    count: number,
+): number[] {
+    const size = Math.min(count, voicing.length);
+
+    if (size <= 0) return [];
+
+    const start = Math.floor(random() * (voicing.length - size + 1));
+
+    return voicing.slice(start, start + size);
+}
+
 function generateMelody(
     random: Random,
     root: number,
@@ -2027,23 +2046,29 @@ export function composeAmbientSequence(
 
                     for (let index = 0; index < steps; index++) {
                         const beat = index * step;
-                        const pitch = tones[order[index % order.length]]
-                            + (roleInstance > 0 ? 12 : 0)
-                            + lift;
+                        const transpose = roleInstance > 0 ? 12 : 0;
+                        const pitches = beat === 0
+                            ? chordSubset(random, voicing, 3)
+                                .map(pitch => pitch + transpose + lift)
+                            : [tones[order[index % order.length]]
+                                + transpose
+                                + lift];
 
-                        addNote(
-                            track,
-                            channel,
-                            pitch,
-                            beatTick(bar, beat),
-                            Math.min(step * 1.6, BEATS_PER_BAR - beat) * TICK_RATE,
-                            velocity(
-                                (beat === 0 ? 64 : 54) + jitter(random, 4),
-                                energy,
-                                4,
-                            ),
-                            spans,
-                        );
+                        for (const pitch of pitches) {
+                            addNote(
+                                track,
+                                channel,
+                                pitch,
+                                beatTick(bar, beat),
+                                Math.min(step * 1.6, BEATS_PER_BAR - beat) * TICK_RATE,
+                                velocity(
+                                    (beat === 0 ? 64 : 54) + jitter(random, 4),
+                                    energy,
+                                    4,
+                                ),
+                                spans,
+                            );
+                        }
                     }
                 }
 
@@ -2230,23 +2255,29 @@ export function composeAmbientSequence(
 
                 for (let index = 0; index < steps; index++) {
                     const beat = index * step;
-                    const pitch = tones[order[index % order.length]]
-                        + transpose
-                        + lift;
+                    const pitches = beat === 0
+                        ? chordSubset(random, voicing, 3).map(
+                            pitch => pitch + transpose + lift,
+                        )
+                        : [tones[order[index % order.length]]
+                            + transpose
+                            + lift];
 
-                    addNote(
-                        track,
-                        channel,
-                        pitch,
-                        beatTick(bar, beat),
-                        Math.min(step * 2.4, BEATS_PER_BAR - beat) * TICK_RATE,
-                        velocity(
-                            (beat === 0 ? 68 : 54) + jitter(random, 5),
-                            energy,
-                            5,
-                        ),
-                        spans,
-                    );
+                    for (const pitch of pitches) {
+                        addNote(
+                            track,
+                            channel,
+                            pitch,
+                            beatTick(bar, beat),
+                            Math.min(step * 2.4, BEATS_PER_BAR - beat) * TICK_RATE,
+                            velocity(
+                                (beat === 0 ? 68 : 54) + jitter(random, 5),
+                                energy,
+                                5,
+                            ),
+                            spans,
+                        );
+                    }
                 }
             }
 
@@ -2258,24 +2289,39 @@ export function composeAmbientSequence(
                     const beat = force
                         ? 0
                         : choose(random, [0.5, 1, 1.5, 2, 2.5, 3]);
-                    const base = choose(random, voicing) + 12;
-                    const pitch = base + choose(random, [0, 0, 12]) + lift;
-
-                    addNote(
-                        track,
-                        channel,
-                        pitch,
-                        beatTick(bar, beat),
-                        Math.min(TICK_RATE * 1.6, (BEATS_PER_BAR - beat) * TICK_RATE),
-                        velocity(58, energy, 4),
-                        spans,
+                    // Accents ring two or three chord tones; passing hits
+                    // stay single so the line keeps moving.
+                    const accent = force || random() < 0.55;
+                    const tones = accent
+                        ? chordSubset(
+                            random,
+                            voicing,
+                            2 + (force || variation > 45 ? 1 : 0),
+                        )
+                        : [choose(random, voicing)];
+                    const octave = choose(random, [0, 0, 12]) + 12 + lift;
+                    const length = Math.min(
+                        TICK_RATE * 1.6,
+                        (BEATS_PER_BAR - beat) * TICK_RATE,
                     );
+
+                    for (const tone of tones) {
+                        addNote(
+                            track,
+                            channel,
+                            tone + octave,
+                            beatTick(bar, beat),
+                            length,
+                            velocity(58, energy, 4),
+                            spans,
+                        );
+                    }
 
                     if (variation > 45 && random() < 0.3) {
                         addNote(
                             track,
                             channel,
-                            pitch + 7,
+                            choose(random, voicing) + octave + 7,
                             beatTick(bar, beat + 0.5),
                             TICK_RATE * 1.2,
                             velocity(46, energy, 4),
@@ -2321,17 +2367,17 @@ export function composeAmbientSequence(
                     && styleProfile.counterpoint > 0.25
                     && random() < styleProfile.counterpoint * variationFactor
                 ) {
-                    const pitch = choose(random, voicing) + 12;
-
-                    addNote(
-                        track,
-                        channel,
-                        pitch,
-                        start,
-                        BAR * 0.9,
-                        velocity(46, energy, 3),
-                        spans,
-                    );
+                    for (const pitch of chordSubset(random, voicing, 2)) {
+                        addNote(
+                            track,
+                            channel,
+                            pitch + 12,
+                            start,
+                            BAR * 0.9,
+                            velocity(46, energy, 3),
+                            spans,
+                        );
+                    }
                 }
             }
 
@@ -2343,17 +2389,25 @@ export function composeAmbientSequence(
                     || (bar % 2 === 0 && random() < 0.55 * variationFactor)
                 ) {
                     const beat = force ? 0 : choose(random, [0, 1, 2]);
-                    const pitch = choose(random, voicing) + 12;
-
-                    addNote(
-                        track,
-                        channel,
-                        pitch,
-                        beatTick(bar, beat),
-                        TICK_RATE * choose(random, [2, 3, 4]),
-                        velocity(38, energy, 5),
-                        spans,
+                    const length = TICK_RATE * choose(random, [2, 3, 4]);
+                    // A held texture states the chord rather than one pitch.
+                    const tones = chordSubset(
+                        random,
+                        voicing,
+                        variation > 45 && random() < 0.4 ? 3 : 2,
                     );
+
+                    for (const tone of tones) {
+                        addNote(
+                            track,
+                            channel,
+                            tone + 12,
+                            beatTick(bar, beat),
+                            length,
+                            velocity(38, energy, 5),
+                            spans,
+                        );
+                    }
                 }
 
                 if (variation > 55 && random() < 0.18) {

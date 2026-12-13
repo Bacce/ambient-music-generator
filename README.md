@@ -17,6 +17,9 @@ previews them with the General MIDI soundfont, and downloads a `.mid` file.
   (MIDI channel limit); the generator assigns roles automatically:
   keys, pads, bass, plucked arpeggios, bells, lead melody, texture,
   melodic percussion and drums.
+- **Chordal writing** — pads and comping state full voiced chords; downbeat
+  arpeggio hits, bell accents, held textures and sustained counterlines sound
+  chord tones instead of single notes. Bass and melody stay single-note.
 - **Variation control** — humanizes timing and velocity, adds ornaments,
   phrase fills, dropouts and octave doublings.
 - **Stretch control** — lengthens sustained melodic notes (up to twice their
