@@ -177,7 +177,7 @@ form {
   width: 8.5rem;
 }
 
-.variation-field .field-value {
+.range-field .field-value {
   margin-left: 0.35rem;
   color: var(--muted);
   font-weight: 400;

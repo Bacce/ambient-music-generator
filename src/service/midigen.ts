@@ -835,6 +835,7 @@ export interface AmbientMidiOptions {
     mood: Mood;
     style: Style;
     variation: number;
+    stretch: number;
     instruments: Instrument[];
     seed: number;
     rhythm: boolean;
@@ -850,6 +851,7 @@ export const AMBIENT_MIDI_DEFAULTS: AmbientMidiOptions = {
     mood: "peaceful",
     style: "ambient",
     variation: 50,
+    stretch: 0,
     instruments: [...DEFAULT_INSTRUMENTS],
     seed: 12345,
     rhythm: false,
@@ -1395,6 +1397,7 @@ export function composeAmbientSequence(
         mood,
         style,
         variation,
+        stretch,
         instruments,
         seed,
         rhythm,
@@ -1421,6 +1424,9 @@ export function composeAmbientSequence(
 
     if (!Number.isFinite(variation) || variation < 0 || variation > 100)
         throw new Error("variation must be between 0 and 100");
+
+    if (!Number.isFinite(stretch) || stretch < 0 || stretch > 100)
+        throw new Error("stretch must be between 0 and 100");
 
     if (!Number.isInteger(seed))
         throw new Error("seed must be an integer");
@@ -1454,6 +1460,9 @@ export function composeAmbientSequence(
     const profile = MOOD_PROFILES[mood];
     const styleProfile = STYLE_PROFILES[style];
     const variationFactor = 0.5 + variation / 100;
+    // At 100% every melodic note lasts twice as long. Percussion keeps its
+    // short attacks: stretching a drum hit only muddies the groove.
+    const stretchFactor = 1 + stretch / 100;
     const resolvedSeed = seed === -1
         ? Math.floor(Math.random() * 2 ** 32)
         : seed;
@@ -1817,6 +1826,9 @@ export function composeAmbientSequence(
         const track = makeTrack(instrument, channel);
         const spans: NoteSpan[] = [];
         const stopBars = stopBarsByInstrument.get(instrument.id);
+        const lengthScale = role === "drums" || role === "percussion"
+            ? 1
+            : stretchFactor;
         let melodyAnchor: number | null = null;
 
         roleInstances.set(role, roleInstance + 1);
@@ -2325,6 +2337,17 @@ export function composeAmbientSequence(
                         );
                     }
                 }
+            }
+        }
+
+        if (lengthScale > 1) {
+            for (const span of spans) {
+                const length = span.off.tick - span.on.tick;
+
+                span.off.tick = Math.min(
+                    totalTicks,
+                    span.on.tick + Math.round(length * lengthScale),
+                );
             }
         }
 

@@ -20,6 +20,7 @@ const SHARE_PARAMS = [
   "mood",
   "style",
   "variation",
+  "stretch",
   "instruments",
   "seed",
   "rhythm",
@@ -111,6 +112,12 @@ export function readSharedOptions(search: string): AmbientMidiOptions | null {
     options.variation = variation;
   }
 
+  const stretch = readNumber(params, "stretch");
+
+  if (stretch !== null && stretch >= 0 && stretch <= 100) {
+    options.stretch = stretch;
+  }
+
   const instruments = readInstruments(params.get("instruments"));
 
   if (instruments !== null) options.instruments = instruments;
@@ -141,6 +148,7 @@ export function shareUrl(
     mood: options.mood,
     style: options.style,
     variation: String(options.variation),
+    stretch: String(options.stretch),
     instruments: options.instruments.join(","),
     seed: String(options.seed),
     rhythm: options.rhythm ? "1" : "0",

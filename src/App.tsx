@@ -682,7 +682,7 @@ export const App = () => {
               />
             </label>
 
-            <label className="field variation-field">
+            <label className="field range-field">
               <span>
                 Variation <span className="field-value">{options.variation}%</span>
               </span>
@@ -697,6 +697,25 @@ export const App = () => {
                   variation: Number(event.target.value),
                 }))}
                 aria-label="Variation amount"
+              />
+            </label>
+
+            <label className="field range-field">
+              <span>
+                Stretch <span className="field-value">{options.stretch}%</span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={options.stretch}
+                onChange={event => setOptions(current => ({
+                  ...current,
+                  stretch: Number(event.target.value),
+                }))}
+                aria-label="Stretch amount"
+                title="Lengthens sustained notes for a smoother, stretched sound. Drums and percussion stay short."
               />
             </label>
           </div>
@@ -904,6 +923,9 @@ export const App = () => {
                   {generated.options.bpm} BPM · {styleLabel(generated.options.style)}
                   {" · "}{moodLabel(generated.options.mood)}
                   {" · "}{generated.options.variation}% variation
+                  {generated.options.stretch > 0
+                    ? ` · ${generated.options.stretch}% stretch`
+                    : ""}
                   {generated.options.rhythm ? " · rhythm" : ""}
                   {generated.options.randomStops ? " · stops" : ""}
                   {" "}(seed {generated.sequence.seed})
