@@ -606,6 +606,10 @@ button.ghost-icon:hover:not(:disabled) {
   line-height: 1.4;
 }
 
+.piano-roll-frame {
+  position: relative;
+}
+
 .piano-roll {
   display: block;
   width: 100%;
@@ -613,6 +617,16 @@ button.ghost-icon:hover:not(:disabled) {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   background: var(--surface-soft);
+}
+
+.piano-roll-progress {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
+  border-right: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+  transition: width 100ms linear;
 }
 
 .progress-row {

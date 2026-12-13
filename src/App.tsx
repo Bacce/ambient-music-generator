@@ -945,7 +945,11 @@ export const App = () => {
               : ""}
           </p>
 
-          <PianoRoll sequence={generated.sequence} />
+          <PianoRoll
+            sequence={generated.sequence}
+            progress={progress}
+            isPlaying={isPlaying}
+          />
 
           <div className="transport">
             <button

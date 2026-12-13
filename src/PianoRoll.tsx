@@ -25,9 +25,11 @@ const FALLBACK_COLORS = [
 
 interface PianoRollProps {
     sequence: AmbientSequence;
+    progress: number;
+    isPlaying: boolean;
 }
 
-export const PianoRoll = ({ sequence }: PianoRollProps) => {
+export const PianoRoll = ({ sequence, progress, isPlaying }: PianoRollProps) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
     useEffect(() => {
@@ -109,12 +111,23 @@ export const PianoRoll = ({ sequence }: PianoRollProps) => {
         };
     }, [sequence]);
 
+    const played = Math.min(1, Math.max(0, progress));
+
     return (
-        <canvas
-            ref={canvasRef}
-            className="piano-roll"
-            role="img"
-            aria-label="Piano roll of the generated piece"
-        />
+        <div className="piano-roll-frame">
+            <canvas
+                ref={canvasRef}
+                className="piano-roll"
+                role="img"
+                aria-label="Piano roll of the generated piece"
+            />
+            {isPlaying && (
+                <div
+                    className="piano-roll-progress"
+                    style={{ width: `${played * 100}%` }}
+                    aria-hidden="true"
+                />
+            )}
+        </div>
     );
 };
