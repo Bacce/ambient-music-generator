@@ -6,8 +6,8 @@ previews them with the General MIDI soundfont, and downloads a `.mid` file.
 
 ## Features
 
-- **9 styles** — ambient, cinematic, lo-fi, classical, jazz, electronic, folk,
-  minimal and drone. Each style supplies its own progressions, chord
+- **10 styles** — ambient, cinematic, lo-fi, classical, jazz, electronic, folk,
+  minimal, drone and synthwave. Each style supplies its own progressions, chord
   extensions, swing, arpeggio/bass patterns, pad articulation, drum groove and
   reverb character.
 - **4 moods** — peaceful, dreamy, nostalgic and mysterious alter the mode,

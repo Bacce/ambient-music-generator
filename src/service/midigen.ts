@@ -40,7 +40,8 @@ export type Style =
     | "electronic"
     | "folk"
     | "minimal"
-    | "drone";
+    | "drone"
+    | "synthwave";
 export type Role =
     | "keys"
     | "pad"
@@ -55,7 +56,7 @@ export type Role =
 type ChordExtension = "triad" | "seventh" | "ninth";
 type Mode = "major" | "minor";
 type ArpPattern = "up" | "down" | "updown" | "broken" | "random";
-type BassPattern = "pedal" | "root" | "pulse" | "walking" | "octaves";
+type BassPattern = "pedal" | "root" | "pulse" | "walking" | "octaves" | "syncopated";
 type PadArticulation = "sustain" | "swell" | "stabs";
 type DrumPatternId =
     | "cinematic"
@@ -64,7 +65,8 @@ type DrumPatternId =
     | "electronic"
     | "folk"
     | "minimal"
-    | "soft";
+    | "soft"
+    | "synthwave";
 
 export interface InstrumentDef {
     id: Instrument;
@@ -473,6 +475,13 @@ export const SUGGESTED_INSTRUMENTS: Record<Style, readonly Instrument[]> = {
         "string-ensemble-2",
         "fx-4-atmosphere",
     ],
+    synthwave: [
+        "synth-bass-1",
+        "pad-2-warm",
+        "electric-piano-1",
+        "lead-2-sawtooth",
+        "drums",
+    ],
 };
 
 interface MoodProfile {
@@ -802,6 +811,34 @@ const STYLE_PROFILES: Record<Style, StyleProfile> = {
         groove: 2,
         counterpoint: 0.1,
     },
+    synthwave: {
+        label: "Synthwave",
+        description: "Neon 80s synth-pop: syncopated synth-bass riffs, minor-key progressions and wide gated drums.",
+        progressions: {
+            major: [
+                ["I", "V", "vi", "IV"],
+                ["vi", "IV", "I", "V"],
+                ["I", "IV", "vi", "V"],
+            ],
+            minor: [
+                ["i", "bVI", "bIII", "bVII"],
+                ["i", "bVII", "bVI", "bVII"],
+                ["i", "bVI", "bVII", "bIII"],
+                ["i", "iv", "bVI", "bIII"],
+            ],
+        },
+        extension: "seventh",
+        swing: 0,
+        arpStep: 0.25,
+        arpPattern: "up",
+        bassPattern: "syncopated",
+        padArticulation: "sustain",
+        drumPattern: "synthwave",
+        melodyDensity: 0.8,
+        reverb: 104,
+        groove: 2,
+        counterpoint: 0.3,
+    },
 };
 
 export const STYLES: readonly Style[] = [
@@ -814,6 +851,7 @@ export const STYLES: readonly Style[] = [
     "folk",
     "minimal",
     "drone",
+    "synthwave",
 ];
 
 export function styleLabel(style: Style): string {
@@ -1376,7 +1414,24 @@ const DRUM_PATTERNS: Record<DrumPatternId, readonly DrumHit[]> = {
         ...hits(DRUM_NOTE.shaker, [4, 12], 28),
         ...hits(DRUM_NOTE.closedHat, [6, 14], 24),
     ],
+    synthwave: [
+        ...hits(DRUM_NOTE.kick, [0, 8], 94),
+        ...hits(DRUM_NOTE.snare, [4, 12], 88),
+        ...hits(DRUM_NOTE.closedHat, [0, 2, 4, 6, 8, 10, 12, 14], 44),
+        ...hits(DRUM_NOTE.openHat, [6, 14], 54),
+        ...hits(DRUM_NOTE.crash, [0], 58),
+    ],
 };
+
+// Synthwave bass riffs in sixteenth-note steps. One cell holds for a two-bar
+// phrase, so the line develops instead of repeating a fixed eighth-note pulse.
+const SYNTH_BASS_CELLS: readonly (readonly number[])[] = [
+    [0, 2, 4, 6, 8, 10, 12, 14],
+    [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14],
+    [0, 3, 6, 8, 11, 14],
+    [0, 2, 3, 6, 8, 10, 11, 14],
+    [0, 2, 4, 7, 8, 10, 12, 15],
+];
 
 function buildArpOrder(
     random: Random,
@@ -2220,7 +2275,7 @@ export function composeAmbientSequence(
                             spans,
                         );
                     }
-                } else {
+                } else if (pattern === "octaves") {
                     for (let step = 0; step < BEATS_PER_BAR * 2; step++) {
                         const beat = step * 0.5;
                         const pitch = step % 2 === 0 ? root : octave;
@@ -2232,6 +2287,49 @@ export function composeAmbientSequence(
                             beatTick(bar, beat),
                             TICK_RATE * 0.38,
                             velocity(62 + (step % 4 === 0 ? 8 : 0), energy, 3),
+                            spans,
+                        );
+                    }
+                } else {
+                    // The intro states a plain eighth-note pulse; verses and
+                    // outro cycle through the riff cells, one per two bars.
+                    const intro = sectionAt(bar).kind === "intro";
+                    const phrase = Math.floor(bar / 2);
+                    const cell = intro
+                        ? SYNTH_BASS_CELLS[0]
+                        : SYNTH_BASS_CELLS[
+                            1 + (phrase + resolvedSeed)
+                                % (SYNTH_BASS_CELLS.length - 1)
+                        ];
+
+                    for (const step of cell) {
+                        const beat = step * 0.25;
+                        const accent = step % 8 === 0;
+                        const onBeat = step % 4 === 0;
+                        let pitch: number;
+
+                        if (accent) {
+                            pitch = root;
+                        } else if (onBeat) {
+                            pitch = step === 4 ? fifth : octave;
+                        } else if (step % 2 === 0) {
+                            pitch = octave;
+                        } else {
+                            // Passing sixteenths borrow chord colour so the
+                            // riff moves instead of hammering root and octave.
+                            pitch = choose(
+                                random,
+                                [root, octave, fifth, tones[1] ?? fifth],
+                            );
+                        }
+
+                        addNote(
+                            track,
+                            channel,
+                            pitch,
+                            beatTick(bar, beat),
+                            TICK_RATE * (onBeat ? 0.42 : 0.22),
+                            velocity(accent ? 72 : onBeat ? 64 : 52, energy, 4),
                             spans,
                         );
                     }
